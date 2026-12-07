@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+/Install.cmd
+/Restore.cmd
+/Patch.ps1
+/patch/
+/player/ChinesePlayer.exe
+/preview/*
+!/preview/full/
+/preview/full/*
+!/preview/full/gorrister-corridor.png
