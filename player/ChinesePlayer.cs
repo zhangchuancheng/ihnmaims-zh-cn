@@ -80,7 +80,7 @@ namespace IHaveNoMouthChinese {
                     int p=baseRow+x;
                     contrast[x]=values[p]+values[p+W]-values[p+4*W]-values[p+5*W];
                 }
-                for(int x=0;x<W-TagWidth;x++) {
+                for(int x=0;x<=W-TagWidth;x++) {
                     int start=x+1;
                     int sign=contrast[start]>=0?1:-1;
                     if (sign*contrast[start]<36 || sign*contrast[start+2]>-36 || sign*contrast[start+4]<36) continue;
@@ -108,9 +108,18 @@ namespace IHaveNoMouthChinese {
                     }
                     if(sign*(on-sep)<19*25) continue;
                     Seen duplicate=null;
+                    // A single tag cannot display two different IDs. Resampling
+                    // can also yield a weaker valid ID at almost the same spot.
                     foreach(Seen h in seen)
-                        if(h.Caption.Id==id && Math.Abs(x-h.X)<5 && Math.Abs(y-2-h.Y)<10) {duplicate=h;break;}
-                    int strength=sign*(on-sep);
+                        if(Math.Abs(x-h.X)<5 && Math.Abs(y-2-h.Y)<10) {duplicate=h;break;}
+                    // A vertically shifted, inverted read can pass the same ID
+                    // check. Rank candidates by both full three-row data bands.
+                    // This keeps option baselines stable at fractional scales.
+                    int strength=0;
+                    for(int k=0;k<TagWidth;k+=2) {
+                        int p=baseRow+start+k;
+                        strength+=Math.Abs(contrast[start+k]+values[p+2*W]-values[p+6*W]);
+                    }
                     if(duplicate==null || duplicate.Strength<strength) {
                         int maximum=Math.Max(red,Math.Max(green,blue));
                         Color color=Color.FromArgb(Math.Min(255,60+195*red/Math.Max(1,maximum)),
@@ -137,7 +146,10 @@ namespace IHaveNoMouthChinese {
             RectangleF area=ReferenceReader.GameArea(width,height);
             float s=area.Width/ReferenceReader.W;
             var lines=new List<Line>();
-            foreach(Seen item in seen) {
+            // Attached labels may be detected a scanline apart, in reverse order.
+            var ordered=new List<Seen>(seen);
+            ordered.Sort((a,b)=>a.X.CompareTo(b.X));
+            foreach(Seen item in ordered) {
                 Line previous=null;
                 if(item.Caption.Kind=='L')
                     foreach(Line line in lines)

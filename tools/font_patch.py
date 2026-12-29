@@ -102,14 +102,14 @@ def make_story_dictionary(texts, font):
     raise ValueError("The dialogue exceeds the native font dictionary")
 
 
-def load_typeface(font_path, size):
+def load_typeface(font_path, size, weight=520):
     font = ImageFont.truetype(str(font_path), size)
     try:
         axes = font.get_variation_axes()
     except OSError:
         return font
     values = [
-        min(axis["maximum"], max(axis["minimum"], 520))
+        min(axis["maximum"], max(axis["minimum"], weight))
         if axis["name"] == b"Weight" else axis["default"]
         for axis in axes
     ]

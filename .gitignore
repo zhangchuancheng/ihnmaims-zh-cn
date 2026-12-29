@@ -5,6 +5,7 @@ __pycache__/
 /Patch.ps1
 /patch/
 /player/ChinesePlayer.exe
+/local-game/
 /preview/*
 !/preview/full/
 /preview/full/*

@@ -2,7 +2,11 @@
 
 为 Steam Windows 版《I Have No Mouth, and I Must Scream》制作的全剧情简体中文补丁，支持**决定版和经典版**。从 AM 的开场独白，到五位主角各自的经历，再到终章和各个结局，都可以读中文、听原版英文配音。
 
-**[下载 v1.0.0 汉化补丁 ZIP](https://github.com/zhangchuancheng/ihnmaims-zh-cn/releases/download/v1.0.0/ihnmaims-zh-cn-v1.0.0.zip)** · [查看所有版本](https://github.com/zhangchuancheng/ihnmaims-zh-cn/releases) · [安装、校验与还原说明](full-release/安装与游玩.md)
+**[下载 v1.1.0 简体中文修订版 ZIP](https://github.com/zhangchuancheng/ihnmaims-zh-cn/releases/download/v1.1.0/ihnmaims-zh-cn-v1.1.0.zip)** · [查看所有版本](https://github.com/zhangchuancheng/ihnmaims-zh-cn/releases) · [安装、校验与还原说明](full-release/安装与游玩.md)
+
+**v1.1.0** 修订了 1,121 条剧本文本和 13 处界面、物品与场景名称，修复了经典版部分汉字笔画缺失、决定版字幕错位和心理档案续页排版问题。
+
+**从 v1.0.0 升级**时，请先退出游戏和字幕程序，把新版完整解压到新文件夹，再从新文件夹启动。已有的汉化副本会自动更新，存档会保留。决定版的字幕编号已调整，请勿混用两个版本的文件。
 
 ## 开始游玩
 

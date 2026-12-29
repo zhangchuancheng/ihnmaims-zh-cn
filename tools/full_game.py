@@ -5,9 +5,10 @@ import json
 import struct
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 from build import ORIGINAL, ROOT, emit, ranges, sha
+from font_patch import load_typeface
 from full_render import build_full_fonts, write_catalog
 from stone import create_stone_patch
 
@@ -104,13 +105,21 @@ def big5_slots():
 
 def bit_glyph(font, ch, width):
     # The original renderer takes fifteen 1-bit rows, most-significant bit first.
-    mask = Image.new("L", (width, 15))
-    if ch.strip():
-        left, top, right, bottom = font.getbbox(ch)
-        x = (width - (right - left)) // 2 - left
-        y = -3
-        ImageDraw.Draw(mask).text((x, y), ch, font=font, fill=255)
-    return mask.point(lambda v: 255 if v >= 92 else 0).convert("1").tobytes()
+    if not ch.strip():
+        return bytes(15 * (width // 8))
+    left, _, right, _ = font.getbbox(ch)
+    # Keep a common baseline. At 15 px, y=-3 loses the top stroke of e.g. 中.
+    # Give wide Latin letters (M, W, %) room before fitting the 8-pixel cell.
+    span = max(width, right - left)
+    mask = Image.new("L", (span, 15))
+    x = (span - (right - left)) // 2 - left
+    ImageDraw.Draw(mask).text((x, -2 if width == 16 else -1), ch, font=font, fill=255)
+    if span > width:
+        mask = mask.resize((width, 15), Image.Resampling.LANCZOS)
+    bits = mask.point(lambda v: 255 if v >= 104 else 0).convert("1")
+    if not bits.getbbox():
+        raise ValueError(f"Empty classic glyph for {ch!r}")
+    return bits.tobytes()
 
 
 def make_chinese_font(translations, font_path):
@@ -118,13 +127,13 @@ def make_chinese_font(translations, font_path):
     slots = list(big5_slots())
     if len(chars) > len(slots):
         raise ValueError("Too many glyphs")
-    font = ImageFont.truetype(str(font_path), 15)
+    font = load_typeface(font_path, 15, weight=350)
     charmap = dict(zip(chars, slots))
     result = bytearray(1286 + len(slots) * 30)
     for i, ch in enumerate(chars):
         start = 1286 + i * 30
         result[start:start+30] = bit_glyph(font, ch, 16)
-    latin = ImageFont.truetype(str(font_path), 13)
+    latin = load_typeface(font_path, 13, weight=400)
     for n in range(256):
         result.extend(bit_glyph(latin, chr(n) if 32 <= n < 127 else " ", 8))
 
@@ -159,6 +168,16 @@ def classic_catalog(original, patched, engine):
     return manifest
 
 
+def profile_rows(key, table):
+    # Inclusive ranges in the supported English SCRIPTS.RES, including demo.
+    blocks = {"1": (12, 40), "3": (12, 50), "5": (17, 41), "7": (10, 35),
+              "9": (10, 34), "11": (47, 82), "13": (17, 49)}
+    if key not in blocks:
+        return []
+    first, last = blocks[key]
+    return [str(i) for i in range(first, last + 1) if str(i) in table]
+
+
 def build(args, data, orig, stats):
     args.out.mkdir(parents=True, exist_ok=True)
     args.reference.mkdir(parents=True, exist_ok=True)
@@ -175,12 +194,10 @@ def build(args, data, orig, stats):
         opening = read_json(ROOT / "translations.json")
         native_labels = list(data["labels"]["21"].values()) + [
             v for t in opening["labels"].values() for v in t.values()]
-        headings = (b"CULTURAL REFERENCE.", b"GLOSSARY ENTRY.", b"HISTORICAL DATA.",
-                    b"PSYCHOLOGICAL FRAMEWORK.", b"PSYCHOLOGICAL BASIS.", b"SCIENTIFIC BASIS.")
-        profile_ids = {}
-        for key, table in data["scripts"].items():
-            source = records(entries(orig["SCRIPTS"], int(key)))
-            profile_ids[key] = {i for i in table if source[int(i)].startswith(headings)}
+        # The original tables keep the book pages in contiguous blocks.
+        # Continuation paragraphs have no heading but still use the book font.
+        # Keep table order so the caption IDs are stable between builds.
+        profile_ids = {key: profile_rows(key, table) for key, table in data["scripts"].items()}
         profiles = [data["scripts"][k][i] for k, indices in profile_ids.items() for i in indices]
         fonts, spoken, ui, catalog = build_full_fonts({i: sc(i) for i in range(2,9)},
             speech, labels, profiles, args.font, native_labels=native_labels)
