@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$GamePath,
     [ValidateSet('Prepare','Play','Status')][string]$Action='Play'
@@ -6,23 +6,36 @@ param(
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 
-if (-not $GamePath) {
-    $libraries = @('E:\SteamLibrary')
-    $steam = $null
-    try { $steam=(Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath } catch {}
+trap {
+    Write-Host ("操作未完成。{0}" -f $_.Exception.Message) -ForegroundColor Red
+    exit 1
+}
+
+function Find-SteamGame {
+    $roots = @()
+    $steam = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty SteamPath -ErrorAction SilentlyContinue)
     if ($steam) {
-        $libraries += $steam
-        foreach ($line in (Get-Content -LiteralPath (Join-Path $steam 'steamapps\libraryfolders.vdf') -ErrorAction SilentlyContinue)) {
-            if ($line -match '"path"\s+"([^"]+)"') { $libraries += $Matches[1].Replace('\\','\') }
+        $roots += $steam
+        $config = [IO.Path]::Combine($steam,'steamapps\libraryfolders.vdf')
+        foreach ($line in (Get-Content -LiteralPath $config -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+            if ($line -match '^\s*"path"\s+"([^"]+)"') { $roots += $Matches[1].Replace('\\','\') }
         }
     }
-    foreach ($library in $libraries) {
-        if (-not [IO.Directory]::Exists($library)) { continue }
-        $candidate = Join-Path $library 'steamapps\common\IHNMAIMS'
-        if ([IO.File]::Exists((Join-Path $candidate 'Classic\ScummVM\scummvm.exe'))) { $GamePath=$candidate; break }
+    foreach ($root in $roots) {
+        # Removable libraries may still be listed while their drive is offline.
+        if (-not [IO.Directory]::Exists($root)) { continue }
+        $dir = [IO.Path]::Combine($root,'steamapps\common\IHNMAIMS')
+        if ([IO.File]::Exists([IO.Path]::Combine($dir,'Classic\ScummVM\scummvm.exe'))) { return $dir }
     }
 }
-if (-not $GamePath) { throw 'Specify the Steam game directory with -GamePath.' }
+if (-not $GamePath) { $GamePath = Find-SteamGame }
+if (-not $GamePath -and $Action -eq 'Play') {
+    $GamePath = Read-Host '请粘贴 Steam「管理 → 浏览本地文件」打开的 IHNMAIMS 目录路径'
+}
+if ([string]::IsNullOrWhiteSpace($GamePath)) { throw '未找到游戏，请用 -GamePath 指定游戏目录。' }
+$GamePath = $GamePath.Trim().Trim('"')
+if (-not (Test-Path -LiteralPath $GamePath -PathType Container -ErrorAction SilentlyContinue)) { throw "找不到游戏目录 $GamePath" }
 $game=(Resolve-Path -LiteralPath $GamePath).ProviderPath
 $src=Join-Path $game 'Classic'
 $dst=Join-Path $game 'ChineseStory'
@@ -58,18 +71,22 @@ foreach ($job in $jobs) {
 $shared=@('MUSICFM.RES','MUSICGM.RES','PATCH.RE_','SFX.RES','VOICESS.RES') + @(1..6 | ForEach-Object { 'VOICES' + $_ + '.RES' })
 foreach ($name in $shared) {
     $sourceInfo=[IO.FileInfo](Join-Path $src $name)
-    if (-not $sourceInfo.Exists) { throw "Missing Steam game resource: $name" }
+    if (-not $sourceInfo.Exists) { throw "经典版原版缺少 $name，请检查 Steam 文件完整性。" }
     $linked=[IO.FileInfo](Join-Path $data $name)
     if (-not $linked.Exists -or $linked.Length -ne $sourceInfo.Length) { $ready=$false }
 }
 if (-not [IO.File]::Exists($cfg) -or -not [IO.File]::Exists((Join-Path $dst 'Play.cmd'))) { $ready=$false }
-if ($Action -eq 'Status') { if ($ready) { Write-Host 'Ready' } else { Write-Host 'Not installed or needs repair' }; return }
+if ($Action -eq 'Status') {
+    if (-not $ready) { Write-Host 'Not ready · 请重新运行经典版启动脚本修复。'; exit 1 }
+    Write-Output 'Ready'
+    return
+}
 if (-not $ready) {
     foreach ($job in $jobs) {
-        if ((FileHash $job.Original) -ne $job.Meta.original) { throw "Unsupported original: $($job.Name)" }
+        if ((FileHash $job.Original) -ne $job.Meta.original) { throw "经典版原版资源不匹配，请检查 $($job.Name)。" }
     }
     $originalExe=Join-Path $src 'ScummVM\scummvm.exe'
-    if ((FileHash $originalExe) -ne $engine.original) { throw 'Unsupported bundled ScummVM engine.' }
+    if ((FileHash $originalExe) -ne $engine.original) { throw '请使用受支持的原版 ScummVM。' }
     if (Get-Process -Name 'scummvm-zh' -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) { throw 'Close the Chinese game before updating.' }
     [IO.Directory]::CreateDirectory($data) | Out-Null
     [IO.Directory]::CreateDirectory($saves) | Out-Null
